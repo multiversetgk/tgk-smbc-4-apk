@@ -91,6 +91,7 @@ public class MainActivity extends Activity implements InputManager.InputDeviceLi
     private FrameLayout rootLayout, gameBox;
     private WebView webView;
     private TextView menuPill, rotatePill;
+    private FrameLayout touchOverlay;
 
     private final Map<String, Integer> bindings = new HashMap<>();
     private final Set<Integer> activeAnalogSrc = new HashSet<>();
@@ -212,7 +213,109 @@ public class MainActivity extends Activity implements InputManager.InputDeviceLi
         rLp.setMargins(0, dp(8), dp(54), 0);
         rootLayout.addView(rotatePill, rLp);
 
+        touchOverlay = buildNativeTouchPad();
+        rootLayout.addView(touchOverlay, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        menuPill.bringToFront();
+        rotatePill.bringToFront();
         setContentView(rootLayout);
+    }
+
+    private View makeTouchBtn(String label, int bgHex, int strokeHex, String jsKey, String jsCode, int radiusDp) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Color.parseColor("#E6FFFFFF"));
+        tv.setTextSize(11);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(roundBox(bgHex, strokeHex, 2, radiusDp));
+        tv.setFocusable(false);
+        tv.setOnTouchListener((v, ev) -> {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_POINTER_DOWN) {
+                v.setAlpha(0.6f);
+                if ("Enter".equals(jsCode) || "KeyA".equals(jsCode)) {
+                    webView.evaluateJavascript("if(window.__tgkKey)window.__tgkKey('keydown','" + jsKey + "','" + jsCode + "');", null);
+                } else {
+                    sendJs(jsKey, jsCode, true);
+                }
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL || act == MotionEvent.ACTION_POINTER_UP) {
+                v.setAlpha(1f);
+                if (!"Enter".equals(jsCode) && !"KeyA".equals(jsCode)) sendJs(jsKey, jsCode, false);
+            }
+            return true;
+        });
+        return tv;
+    }
+
+    // Touch controls live cleanly on the black sidebars (landscape) or below 4:3 (portrait) — ZERO overlap on gameplay!
+    private FrameLayout buildNativeTouchPad() {
+        FrameLayout pad = new FrameLayout(this);
+        pad.setFocusable(false);
+
+        int bg = Color.parseColor("#44FFFFFF");
+        int st = Color.parseColor("#99FFFFFF");
+
+        // LEFT: SELECT + D-PAD
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setGravity(Gravity.CENTER_HORIZONTAL);
+        View sel = makeTouchBtn("SELECT", Color.parseColor("#33FFFFFF"), st, "a", "KeyA", 16);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dp(74), dp(28));
+        sLp.setMargins(0, 0, 0, dp(10));
+        left.addView(sel, sLp);
+
+        LinearLayout dRow1 = new LinearLayout(this); dRow1.setGravity(Gravity.CENTER);
+        dRow1.addView(makeTouchBtn("▲", bg, st, "ArrowUp", "ArrowUp", 8), new LinearLayout.LayoutParams(dp(46), dp(46)));
+        left.addView(dRow1);
+
+        LinearLayout dRow2 = new LinearLayout(this); dRow2.setGravity(Gravity.CENTER);
+        View lB = makeTouchBtn("◀", bg, st, "ArrowLeft", "ArrowLeft", 8);
+        View mid = new View(this);
+        View rB = makeTouchBtn("▶", bg, st, "ArrowRight", "ArrowRight", 8);
+        dRow2.addView(lB, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        dRow2.addView(mid, new LinearLayout.LayoutParams(dp(36), dp(46)));
+        dRow2.addView(rB, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        left.addView(dRow2);
+
+        LinearLayout dRow3 = new LinearLayout(this); dRow3.setGravity(Gravity.CENTER);
+        dRow3.addView(makeTouchBtn("▼", bg, st, "ArrowDown", "ArrowDown", 8), new LinearLayout.LayoutParams(dp(46), dp(46)));
+        left.addView(dRow3);
+
+        FrameLayout.LayoutParams lLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        lLp.setMargins(dp(14), 0, 0, dp(22));
+        pad.addView(left, lLp);
+
+        // RIGHT: START + X (Special) / Y (Attack) / B (Jump) diamond — exact Screenshot 4 feel!
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.CENTER_HORIZONTAL);
+        View sta = makeTouchBtn("START", Color.parseColor("#33FFFFFF"), st, "Enter", "Enter", 16);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(dp(74), dp(28));
+        stLp.setMargins(0, 0, 0, dp(10));
+        right.addView(sta, stLp);
+
+        LinearLayout abTop = new LinearLayout(this); abTop.setGravity(Gravity.CENTER);
+        abTop.addView(makeTouchBtn("X\nSP", bg, Color.parseColor("#BBFFE047"), "c", "KeyC", 30), new LinearLayout.LayoutParams(dp(56), dp(56)));
+        right.addView(abTop);
+
+        LinearLayout abBot = new LinearLayout(this); abBot.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams yLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        yLp.setMargins(0, -dp(4), dp(10), 0);
+        abBot.addView(makeTouchBtn("Y\nATK", bg, Color.parseColor("#BBFF4260"), "x", "KeyX", 30), yLp);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        bLp.setMargins(0, dp(18), 0, 0);
+        abBot.addView(makeTouchBtn("B\nJMP", bg, Color.parseColor("#BB00D9FF"), "z", "KeyZ", 30), bLp);
+        right.addView(abBot);
+
+        FrameLayout.LayoutParams rLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+        rLp.setMargins(0, 0, dp(14), dp(16));
+        pad.addView(right, rLp);
+
+        return pad;
     }
 
     private String rotationLabel(int m) {
@@ -310,7 +413,7 @@ public class MainActivity extends Activity implements InputManager.InputDeviceLi
 
     private void applyTouchVisibility() {
         boolean hide = (touchMode == 1) || (touchMode == 0 && countConnectedGamepads() > 0);
-        webView.evaluateJavascript("if(window.__tgkSetTouchHidden)window.__tgkSetTouchHidden(" + (hide ? "true" : "false") + ");", null);
+        if (touchOverlay != null) touchOverlay.setVisibility(hide ? View.GONE : View.VISIBLE);
     }
 
     private String profilePrefix() { return profileIdx == 0 ? "p0_" : "p1_"; }
